@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<!-- saved from url=(0068)file:///C:/Users/Chris/Downloads/zmc_live_weather_overlay%20(2).html -->
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZMC Live Weather Overlay</title>
+<style>
+  :root {
+    --navy: rgba(7, 18, 34, .94);
+    --blue: #25a8ff;
+    --white: #f7fbff;
+    --muted: #a9bfd2;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    background: transparent; color: var(--white);
+    font-family: Arial, Helvetica, sans-serif;
+  }
+  body { display: flex; align-items: flex-end; }
+  .ticker {
+    width: 100%; min-height: 112px; display: grid;
+    grid-template-columns: minmax(250px, 1.45fr) repeat(3, minmax(145px, .72fr)) minmax(235px, 1.15fr);
+    align-items: center; gap: 0;
+    background: linear-gradient(105deg, rgba(5,15,30,.97), rgba(10,34,58,.94));
+    border-top: 3px solid var(--blue);
+    box-shadow: 0 -8px 30px rgba(0,0,0,.28);
+    padding: 12px 24px;
+  }
+  .brand { padding-right: 22px; }
+  .brand-name { font-size: 23px; font-weight: 800; letter-spacing: 1.3px; white-space: nowrap; }
+  .brand-sub { margin-top: 5px; color: var(--muted); font-size: 11px; letter-spacing: 2px; font-weight: 700; }
+  .location { margin-top: 9px; font-size: 15px; font-weight: 700; }
+  .label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
+  .metric { border-left: 1px solid rgba(180,210,235,.22); padding: 5px 20px; min-width: 0; }
+  .metric-value { margin-top: 7px; font-size: 32px; font-weight: 800; line-height: 1; white-space: nowrap; }
+  .metric-unit { color: var(--muted); font-size: 11px; font-weight: 700; margin-left: 3px; }
+  .date-time { border-left: 1px solid rgba(180,210,235,.22); padding-left: 22px; text-align: right; }
+  .time { margin-top: 6px; font-size: 27px; line-height: 1; font-weight: 800; white-space: nowrap; }
+  .date { margin-top: 7px; color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .status { margin-top: 6px; color: #8ccfff; font-size: 10px; letter-spacing: .7px; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#35d49a; margin-right:6px; }
+  @media (max-width: 850px) {
+    .ticker { grid-template-columns: 1.35fr .8fr .8fr .9fr; padding: 10px 14px; min-height: 100px; }
+    .date-time { display:none; }
+    .brand-name { font-size:18px; }
+    .location { font-size:12px; }
+    .metric { padding:5px 12px; }
+    .metric-value { font-size:25px; }
+  }
+  @media (max-width: 560px) {
+    .ticker { grid-template-columns: 1.2fr .8fr .8fr; }
+    .metric:nth-of-type(4) { display:none; }
+    .brand-name { font-size:15px; }
+    .brand-sub { font-size:9px; }
+  }
+</style>
+</head>
+<body>
+  <main class="ticker" aria-label="Zero Meter Chasers live weather">
+    <section class="brand">
+      <div class="brand-name">ZERO METER CHASERS</div>
+      <div class="brand-sub">LIVE WEATHER</div>
+      <div class="location" id="location">Elizabethtown, Hardin County, KY</div>
+      <div class="status" id="status"><span class="dot" style="background:#35d49a"></span>GPS LOCKED • WEATHER ACTIVE</div>
+    </section>
+    <section class="metric">
+      <div class="label">Temperature</div>
+      <div class="metric-value" id="temperature">32<span class="metric-unit">°F</span></div>
+    </section>
+    <section class="metric">
+      <div class="label">Wind gusts</div>
+      <div class="metric-value" id="gusts">9<span class="metric-unit">MPH</span></div>
+    </section>
+    <section class="metric">
+      <div class="label">Wind</div>
+      <div class="metric-value" id="wind">5<span class="metric-unit">MPH</span></div>
+    </section>
+    <section class="date-time">
+      <div class="label">Eastern Time</div>
+      <div class="time" id="time">11:45:49 PM ET</div>
+      <div class="date" id="date">Monday, December 28, 2026</div>
+      <div class="status" id="updated">Updated 11:45:45 PM ET</div>
+    </section>
+  </main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let lastCoords = null, weatherBusy = false, geoWatch = null;
+  const tz = 'America/New_York';
+  const fmt = (value, options) => new Intl.DateTimeFormat('en-US', { timeZone: tz, ...options }).format(value);
+
+  function updateClock() {
+    const now = new Date();
+    $('time').textContent = fmt(now, { hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true }) + ' ET';
+    $('date').textContent = fmt(now, { weekday:'long', month:'long', day:'numeric', year:'numeric' });
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  function setStatus(message, error=false) {
+    $('status').innerHTML = `<span class="dot" style="background:${error ? '#ffb454' : '#35d49a'}"></span>${message}`;
+  }
+  function setLocation(text) { $('location').textContent = text; }
+
+  async function reverseGeocode(lat, lon) {
+    try {
+      const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`;
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('Reverse geocoding unavailable');
+      const d = await r.json();
+      const city = d.city || d.locality || d.principalSubdivision || 'Current location';
+      const county = d.localityInfo?.administrative?.find(x => /county/i.test(x.description || ''))?.name;
+      const state = d.principalSubdivisionCode?.split('-').pop() || d.principalSubdivision || '';
+      const parts = [city];
+      if (county && county.toLowerCase() !== city.toLowerCase()) parts.push(county);
+      if (state) parts.push(state);
+      setLocation(parts.join(', '));
+    } catch {
+      setLocation(`${lat.toFixed(3)}°, ${lon.toFixed(3)}°`);
+    }
+  }
+
+  async function getWeather(lat, lon) {
+    if (weatherBusy) return;
+    weatherBusy = true;
+    try {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,wind_speed_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FNew_York`;
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('Weather service unavailable');
+      const d = await r.json(), c = d.current;
+      $('temperature').innerHTML = `${Math.round(c.temperature_2m)}<span class="metric-unit">°F</span>`;
+      $('gusts').innerHTML = `${Math.round(c.wind_gusts_10m)}<span class="metric-unit">MPH</span>`;
+      $('wind').innerHTML = `${Math.round(c.wind_speed_10m)}<span class="metric-unit">MPH</span>`;
+      $('updated').textContent = `Updated ${fmt(new Date(), {hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true})} ET`;
+      setStatus('GPS LOCKED • WEATHER ACTIVE');
+    } catch (e) {
+      setStatus('WEATHER DATA TEMPORARILY UNAVAILABLE', true);
+      $('updated').textContent = 'Retrying automatically';
+    } finally { weatherBusy = false; }
+  }
+
+  function onPosition(pos) {
+    const { latitude, longitude } = pos.coords;
+    const changed = !lastCoords || Math.abs(latitude-lastCoords.lat) > .002 || Math.abs(longitude-lastCoords.lon) > .002;
+    lastCoords = {lat:latitude, lon:longitude};
+    if (changed) reverseGeocode(latitude, longitude);
+    getWeather(latitude, longitude);
+  }
+
+  function onGeoError(err) {
+    const messages = {
+      1: 'LOCATION PERMISSION DENIED',
+      2: 'GPS POSITION UNAVAILABLE',
+      3: 'GPS REQUEST TIMED OUT'
+    };
+    setStatus(messages[err.code] || 'GPS UNAVAILABLE', true);
+    setLocation('Enable location access in browser settings');
+  }
+
+  if ('geolocation' in navigator) {
+    geoWatch = navigator.geolocation.watchPosition(onPosition, onGeoError, {
+      enableHighAccuracy:true, maximumAge:15000, timeout:20000
+    });
+  } else {
+    setStatus('GPS NOT SUPPORTED BY THIS BROWSER', true);
+  }
+
+  setInterval(() => {
+    if (lastCoords) getWeather(lastCoords.lat, lastCoords.lon);
+  }, 60000);
+})();
+</script>
+
+</body></html>
